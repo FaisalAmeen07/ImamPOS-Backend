@@ -1,0 +1,543 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── RBAC ───────────────────────────────────────────────────────────────────
+
+model Role {
+  id          String           @id @default(uuid())
+  name        String           @unique
+  slug        String           @unique
+  description String?
+  users       UserRole[]
+  permissions RolePermission[]
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+}
+
+model Permission {
+  id          String           @id @default(uuid())
+  name        String           @unique
+  slug        String           @unique
+  module      String
+  description String?
+  roles       RolePermission[]
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  @@index([module])
+}
+
+model RolePermission {
+  id           String     @id @default(uuid())
+  roleId       String
+  permissionId String
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+}
+
+model UserRole {
+  id     String @id @default(uuid())
+  userId String
+  roleId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role   Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roleId])
+}
+
+// ─── AUTH & USERS ───────────────────────────────────────────────────────────
+
+model User {
+  id              String    @id @default(uuid())
+  fullName        String
+  email           String    @unique
+  password        String
+  phone           String?
+  avatar          String?
+  isActive        Boolean   @default(true)
+  isVerified      Boolean   @default(false)
+  emailVerifiedAt DateTime?
+  branchId        String?
+  branch          Branch?   @relation(fields: [branchId], references: [id])
+  roles           UserRole[]
+  refreshTokens   RefreshToken[]
+  sales           Sale[]
+  journalEntries  JournalEntry[]
+  stockMovements  StockMovement[]
+  damageReports   DamageReport[]
+  driverProfile   Driver?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([email])
+  @@index([branchId])
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+model EmailVerificationToken {
+  id        String   @id @default(uuid())
+  email     String
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([email])
+}
+
+model PasswordResetToken {
+  id        String   @id @default(uuid())
+  email     String
+  token     String   @unique
+  expiresAt DateTime
+  used      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([email])
+}
+
+// ─── BRANCHES ───────────────────────────────────────────────────────────────
+
+model Branch {
+  id          String          @id @default(uuid())
+  name        String
+  code        String          @unique
+  address     String?
+  phone       String?
+  email       String?
+  isActive    Boolean         @default(true)
+  users       User[]
+  inventory   BranchInventory[]
+  sales       Sale[]
+  stockMovements StockMovement[]
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+}
+
+// ─── INVENTORY ──────────────────────────────────────────────────────────────
+
+model Category {
+  id          String    @id @default(uuid())
+  name        String
+  slug        String    @unique
+  description String?
+  parentId    String?
+  parent      Category? @relation("CategoryHierarchy", fields: [parentId], references: [id])
+  children    Category[] @relation("CategoryHierarchy")
+  products    Product[]
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+}
+
+model Brand {
+  id        String    @id @default(uuid())
+  name      String    @unique
+  products  Product[]
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+}
+
+model Product {
+  id            String            @id @default(uuid())
+  name          String
+  sku           String            @unique
+  barcode       String?           @unique
+  description   String?
+  categoryId    String?
+  category      Category?         @relation(fields: [categoryId], references: [id])
+  brandId       String?
+  brand         Brand?            @relation(fields: [brandId], references: [id])
+  costPrice     Decimal           @default(0) @db.Decimal(15, 2)
+  sellingPrice  Decimal           @default(0) @db.Decimal(15, 2)
+  taxRate       Decimal           @default(18) @db.Decimal(5, 2)
+  unit          String            @default("pcs")
+  reorderLevel  Int               @default(10)
+  isActive      Boolean           @default(true)
+  image         String?
+  variants      ProductVariant[]
+  inventory     BranchInventory[]
+  saleItems     SaleItem[]
+  stockMovements StockMovement[]
+  damageItems   DamageItem[]
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  @@index([name])
+  @@index([categoryId])
+}
+
+model ProductVariant {
+  id           String   @id @default(uuid())
+  productId    String
+  product      Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  name         String
+  sku          String   @unique
+  barcode      String?  @unique
+  costPrice    Decimal  @default(0) @db.Decimal(15, 2)
+  sellingPrice Decimal  @default(0) @db.Decimal(15, 2)
+  attributes   Json?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([productId])
+}
+
+model BranchInventory {
+  id          String   @id @default(uuid())
+  branchId    String
+  productId   String
+  branch      Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  quantity    Int      @default(0)
+  reservedQty Int      @default(0)
+  updatedAt   DateTime @updatedAt
+
+  @@unique([branchId, productId])
+  @@index([branchId])
+  @@index([productId])
+}
+
+enum StockMovementType {
+  STOCK_IN
+  STOCK_OUT
+  TRANSFER_IN
+  TRANSFER_OUT
+  ADJUSTMENT
+  SALE
+  RETURN
+  DAMAGE
+}
+
+model StockMovement {
+  id          String            @id @default(uuid())
+  branchId    String
+  productId   String
+  userId      String
+  branch      Branch            @relation(fields: [branchId], references: [id])
+  product     Product           @relation(fields: [productId], references: [id])
+  user        User              @relation(fields: [userId], references: [id])
+  type        StockMovementType
+  quantity    Int
+  reference   String?
+  notes       String?
+  fromBranchId String?
+  toBranchId   String?
+  createdAt   DateTime          @default(now())
+
+  @@index([branchId, createdAt])
+  @@index([productId])
+}
+
+model DamageReport {
+  id          String       @id @default(uuid())
+  branchId    String
+  userId      String
+  user        User         @relation(fields: [userId], references: [id])
+  reference   String       @unique
+  reason      String?
+  totalValue  Decimal      @default(0) @db.Decimal(15, 2)
+  items       DamageItem[]
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+}
+
+model DamageItem {
+  id             String       @id @default(uuid())
+  damageReportId String
+  productId      String
+  damageReport   DamageReport @relation(fields: [damageReportId], references: [id], onDelete: Cascade)
+  product        Product      @relation(fields: [productId], references: [id])
+  quantity       Int
+  unitCost       Decimal      @db.Decimal(15, 2)
+  totalCost      Decimal      @db.Decimal(15, 2)
+}
+
+// ─── CUSTOMERS & SUPPLIERS ──────────────────────────────────────────────────
+
+model Customer {
+  id        String   @id @default(uuid())
+  name      String
+  email     String?
+  phone     String?
+  address   String?
+  taxId     String?
+  creditLimit Decimal @default(0) @db.Decimal(15, 2)
+  balance   Decimal  @default(0) @db.Decimal(15, 2)
+  sales     Sale[]
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([name])
+}
+
+model Supplier {
+  id        String   @id @default(uuid())
+  name      String
+  email     String?
+  phone     String?
+  address   String?
+  taxId     String?
+  balance   Decimal  @default(0) @db.Decimal(15, 2)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ─── SALES & POS ────────────────────────────────────────────────────────────
+
+enum SaleStatus {
+  PENDING
+  COMPLETED
+  CANCELLED
+  REFUNDED
+  PARTIAL_REFUND
+}
+
+enum PaymentMethod {
+  CASH
+  MOBILE_MONEY
+  CARD
+  BANK_TRANSFER
+  CREDIT
+  SPLIT
+}
+
+model Sale {
+  id            String        @id @default(uuid())
+  invoiceNo     String        @unique
+  branchId      String
+  userId        String
+  customerId    String?
+  branch        Branch        @relation(fields: [branchId], references: [id])
+  user          User          @relation(fields: [userId], references: [id])
+  customer      Customer?     @relation(fields: [customerId], references: [id])
+  status        SaleStatus    @default(COMPLETED)
+  subtotal      Decimal       @default(0) @db.Decimal(15, 2)
+  discount      Decimal       @default(0) @db.Decimal(15, 2)
+  discountType  String        @default("fixed")
+  taxAmount     Decimal       @default(0) @db.Decimal(15, 2)
+  total         Decimal       @default(0) @db.Decimal(15, 2)
+  amountPaid    Decimal       @default(0) @db.Decimal(15, 2)
+  change        Decimal       @default(0) @db.Decimal(15, 2)
+  notes         String?
+  items         SaleItem[]
+  payments      Payment[]
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  @@index([branchId, createdAt])
+  @@index([invoiceNo])
+  @@index([customerId])
+}
+
+model SaleItem {
+  id          String  @id @default(uuid())
+  saleId      String
+  productId   String
+  sale        Sale    @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  product     Product @relation(fields: [productId], references: [id])
+  productName String
+  quantity    Int
+  unitPrice   Decimal @db.Decimal(15, 2)
+  discount    Decimal @default(0) @db.Decimal(15, 2)
+  taxRate     Decimal @default(18) @db.Decimal(5, 2)
+  taxAmount   Decimal @default(0) @db.Decimal(15, 2)
+  total       Decimal @db.Decimal(15, 2)
+  costPrice   Decimal @default(0) @db.Decimal(15, 2)
+
+  @@index([saleId])
+}
+
+model Payment {
+  id        String        @id @default(uuid())
+  saleId    String
+  sale      Sale          @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  method    PaymentMethod
+  amount    Decimal       @db.Decimal(15, 2)
+  reference String?
+  createdAt DateTime      @default(now())
+
+  @@index([saleId])
+}
+
+// ─── EXPENSES ───────────────────────────────────────────────────────────────
+
+model Expense {
+  id          String   @id @default(uuid())
+  category    String
+  description String
+  amount      Decimal  @db.Decimal(15, 2)
+  branchId    String?
+  accountId   String?
+  account     Account? @relation(fields: [accountId], references: [id])
+  date        DateTime @default(now())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([date])
+  @@index([category])
+}
+
+// ─── DRIVERS & FIELD SALES ──────────────────────────────────────────────────
+
+enum DeliveryStatus {
+  PENDING
+  ASSIGNED
+  IN_TRANSIT
+  DELIVERED
+  FAILED
+  CANCELLED
+}
+
+model Driver {
+  id            String     @id @default(uuid())
+  userId        String     @unique
+  user          User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  licenseNo     String?
+  vehicleNo     String?
+  phone         String?
+  isActive      Boolean    @default(true)
+  cashBalance   Decimal    @default(0) @db.Decimal(15, 2)
+  routes        Route[]
+  deliveries    Delivery[]
+  collections   CashCollection[]
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+}
+
+model Route {
+  id          String     @id @default(uuid())
+  name        String
+  driverId    String?
+  driver      Driver?    @relation(fields: [driverId], references: [id])
+  description String?
+  isActive    Boolean    @default(true)
+  deliveries  Delivery[]
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+}
+
+model Delivery {
+  id          String         @id @default(uuid())
+  reference   String         @unique
+  driverId    String
+  routeId     String?
+  driver      Driver         @relation(fields: [driverId], references: [id])
+  route       Route?         @relation(fields: [routeId], references: [id])
+  customerName String
+  address     String
+  phone       String?
+  amount      Decimal        @default(0) @db.Decimal(15, 2)
+  status      DeliveryStatus @default(PENDING)
+  deliveredAt DateTime?
+  notes       String?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  @@index([driverId])
+  @@index([status])
+}
+
+model CashCollection {
+  id          String   @id @default(uuid())
+  driverId    String
+  driver      Driver   @relation(fields: [driverId], references: [id])
+  amount      Decimal  @db.Decimal(15, 2)
+  reference   String?
+  notes       String?
+  collectedAt DateTime @default(now())
+  createdAt   DateTime @default(now())
+
+  @@index([driverId])
+}
+
+// ─── ACCOUNTING ─────────────────────────────────────────────────────────────
+
+enum AccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  REVENUE
+  EXPENSE
+}
+
+model Account {
+  id             String         @id @default(uuid())
+  code           String         @unique
+  name           String
+  type           AccountType
+  parentId       String?
+  parent         Account?       @relation("AccountHierarchy", fields: [parentId], references: [id])
+  children       Account[]      @relation("AccountHierarchy")
+  balance        Decimal        @default(0) @db.Decimal(15, 2)
+  isActive       Boolean        @default(true)
+  journalLines   JournalLine[]
+  expenses       Expense[]
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@index([type])
+  @@index([code])
+}
+
+model JournalEntry {
+  id          String        @id @default(uuid())
+  reference   String        @unique
+  description String
+  date        DateTime      @default(now())
+  userId      String
+  user        User          @relation(fields: [userId], references: [id])
+  isAuto      Boolean       @default(false)
+  lines       JournalLine[]
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@index([date])
+}
+
+model JournalLine {
+  id             String       @id @default(uuid())
+  journalEntryId String
+  accountId      String
+  journalEntry   JournalEntry @relation(fields: [journalEntryId], references: [id], onDelete: Cascade)
+  account        Account      @relation(fields: [accountId], references: [id])
+  debit          Decimal      @default(0) @db.Decimal(15, 2)
+  credit         Decimal      @default(0) @db.Decimal(15, 2)
+  description    String?
+
+  @@index([journalEntryId])
+  @@index([accountId])
+}
+
+// ─── SETTINGS ───────────────────────────────────────────────────────────────
+
+model Setting {
+  id        String   @id @default(uuid())
+  key       String   @unique
+  value     String
+  group     String   @default("general")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([group])
+}

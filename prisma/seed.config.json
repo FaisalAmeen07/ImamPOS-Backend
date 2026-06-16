@@ -1,0 +1,3 @@
+{
+  "seed": "node src/prisma/seed.js"
+}
